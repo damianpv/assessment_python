@@ -1,0 +1,14 @@
+{
+  "listen": {"host": "127.0.0.1", "port": 8765, "allowed_origins": []},
+  "upstreams": {
+    "customers": {"url": "http://127.0.0.1:9001/mcp", "tools": ["lookup_customer"], "timeout": 5}
+  },
+  "agents": {
+    "agent-1": {"token_env": "GATEWAY_TOKEN_AGENT_1", "tools": ["lookup_customer"]},
+    "agent-2": {"token_env": "GATEWAY_TOKEN_AGENT_2", "tools": []}
+  },
+  "rate_limit": {"limit": 30, "window_seconds": 60},
+  "retry": {"max_attempts": 3, "base_delay": 0.2, "max_delay": 2.0},
+  "breaker": {"threshold": 5, "cooldown_seconds": 30},
+  "bulkhead": {"max_concurrent": 5, "acquire_timeout": 0.5}
+}
