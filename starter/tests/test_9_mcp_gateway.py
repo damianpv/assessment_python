@@ -120,6 +120,14 @@ class Stack:
     def served_503(self) -> int:
         return self.up_log.read_text().count("503 (simulated outage)")
 
+    def blip(self) -> None:
+        """The next 2 requests to the customers server get HTTP 503."""
+        self.upstream.send_signal(signal.SIGUSR2)
+        _wait_until(lambda: _get_json(f"http://127.0.0.1:{self.up_port}/healthz")["blip_pending"] > 0)
+
+    def served_blip_503(self) -> int:
+        return self.up_log.read_text().count("503 (simulated blip)")
+
     def set_outage(self, down: bool) -> None:
         if (self.upstream_status() == "down") != down:
             self.upstream.send_signal(signal.SIGUSR1)
@@ -222,6 +230,15 @@ def test_bad_token_is_rejected(stack):
 
 
 # --- customers server down ---------------------------------------------------------
+
+
+def test_short_503_blip_is_absorbed_by_retries(stack):
+    stack.blip()
+    result = lookup(stack.agent("agent-1"), 42)
+    assert result["structuredContent"] == {"id": 42, "name": "Ada Lovelace"}
+    assert "isError" not in result
+    assert stack.served_blip_503() == 2  # attempts 1 and 2; attempt 3 succeeded
+    assert stack.breaker() == "closed"
 
 
 def test_503_is_retried_then_reported_as_upstream_unavailable(stack):

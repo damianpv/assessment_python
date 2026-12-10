@@ -2,12 +2,12 @@
 
     python -m examples.customers_server --port 9001     (from starter/)
 
-Simulate an outage without stopping the process: send SIGUSR1 to flip
-between healthy and "down", where every request gets HTTP 503.
+Simulate failures without stopping the process:
 
-    kill -USR1 <pid>
-
-Or start it down with --down.
+    kill -USR1 <pid>   outage: flip between healthy and "down", where every
+                       request gets HTTP 503 (or start down with --down)
+    kill -USR2 <pid>   blip: only the next 2 requests get HTTP 503, then it
+                       recovers by itself (a short hiccup that retries absorb)
 """
 from __future__ import annotations
 
@@ -20,7 +20,14 @@ from typing import Any
 
 from gateway.mcp import INVALID_PARAMS, MCPRequestHandler, MCPServer, RPCError
 
-CUSTOMERS = {42: "Ada Lovelace", 7: "Alan Turing"}
+CUSTOMERS = {
+    1: "Grace Hopper",
+    2: "Katherine Johnson",
+    3: "Margaret Hamilton",
+    7: "Alan Turing",
+    42: "Ada Lovelace",
+}
+BLIP_REQUESTS = 2
 
 LOOKUP_CUSTOMER = {
     "name": "lookup_customer",
@@ -59,19 +66,36 @@ class CustomersApp:
         return {"content": [{"type": "text", "text": json.dumps(data)}], "structuredContent": data}
 
     def health(self) -> dict[str, Any]:
-        return {"status": "down" if outage.is_set() else "ok"}
+        with blip_lock:
+            pending = blip_pending[0]
+        return {"status": "down" if outage.is_set() else "ok", "blip_pending": pending}
 
 
 outage = threading.Event()
+blip_lock = threading.Lock()
+blip_pending = [0]  # requests still to fail in the current blip
+
+
+def _take_blip() -> bool:
+    with blip_lock:
+        if blip_pending[0] > 0:
+            blip_pending[0] -= 1
+            return True
+        return False
 
 
 class OutageHandler(MCPRequestHandler):
     def do_POST(self) -> None:
         if outage.is_set():
-            self._skip_body()
-            log.info("503 (simulated outage)")
-            return self._send_json(503, {"error": "Service Unavailable"}, {"Retry-After": "5"})
+            return self._unavailable("503 (simulated outage)")
+        if _take_blip():
+            return self._unavailable("503 (simulated blip)")
         super().do_POST()
+
+    def _unavailable(self, message: str) -> None:
+        self._skip_body()
+        log.info(message)
+        self._send_json(503, {"error": "Service Unavailable"}, {"Retry-After": "5"})
 
 
 class CustomersServer(MCPServer):
@@ -96,7 +120,13 @@ def main() -> None:
             outage.set()
         log.info("outage mode %s", "ON (503)" if outage.is_set() else "OFF")
 
+    def blip(*_: Any) -> None:
+        with blip_lock:
+            blip_pending[0] = BLIP_REQUESTS
+        log.info("blip: the next %d requests get 503", BLIP_REQUESTS)
+
     signal.signal(signal.SIGUSR1, toggle)
+    signal.signal(signal.SIGUSR2, blip)
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
     server = CustomersServer((args.host, args.port), CustomersApp())
     log.info("customers MCP server on http://%s:%s/mcp (outage=%s)", args.host, args.port, outage.is_set())
