@@ -221,3 +221,18 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project additions
+# SQLite files created by the durable limiter tests
+*.db
+*.sqlite
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# OS
+.DS_Store

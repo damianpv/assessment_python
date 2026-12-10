@@ -1,0 +1,7 @@
+# The provided tests can't be modified (see README), so their two findings
+# are silenced here, per file, instead of with noqa comments in the tests.
+[lint.per-file-ignores]
+# False positive: the lambda is called inside the same loop iteration.
+"tests/test_1_rate_limiter.py" = ["B023"]
+# Deliberate: the test accepts any failure from a dead tool.
+"tests/test_7_gateway.py" = ["B017"]
